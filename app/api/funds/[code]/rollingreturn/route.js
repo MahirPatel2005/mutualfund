@@ -88,8 +88,12 @@ export async function GET(req, context) {
     if (series) {
       const spec = intervals[intervalKey];
       if (!spec) return new Response(JSON.stringify({ error: "invalid interval" }), { status: 400, headers: { "Content-Type": "application/json" } });
+      // For series, compute only for the last interval period
+      const latestDate = history[history.length - 1].date;
+      const periodStartDate = spec.days > 0 ? new Date(latestDate.getTime() - spec.days * 24 * 60 * 60 * 1000) : addMonthsUTC(latestDate, -spec.months);
+      const startIndex = findIndexAtOrBefore(history, periodStartDate);
       const seriesData = [];
-      for (let i = Math.max(spec.months, spec.days > 0 ? 1 : 0); i < history.length; i++) {
+      for (let i = Math.max(startIndex, Math.max(spec.months, spec.days > 0 ? 1 : 0)); i < history.length; i++) {
         const endIndex = i;
         const endPoint = history[endIndex];
         let startTarget;
