@@ -3,7 +3,8 @@ import Portfolio from "@/models/Portfolio";
 import jwt from "jsonwebtoken";
 const JWT_SECRET = process.env.JWT_SECRET || "CHANGE_THIS_SECRET";
 
-export async function GET(req, { params }) {
+export async function GET(req, context) {
+  const { params } = await context;
   const auth = req.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ")) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
   const token = auth.slice(7);

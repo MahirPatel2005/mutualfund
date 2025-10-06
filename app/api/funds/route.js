@@ -1,4 +1,4 @@
-import fetch from "node-fetch";
+
 
 let cache = { data: null, ts: 0 };
 const CACHE_TTL = 60 * 1000; // 60 seconds

@@ -1,0 +1,5 @@
+- [x] Update app/api/funds/[code]/rollingreturn/route.js to support 'series=true' and 'interval' query params for returning a time series of rolling returns.
+- [x] Fix API fetch URL in app/front/funds/[code]/FundDetailClient.jsx to use '/api/funds/${code}/rollingreturn?series=true&interval=${interval}'.
+- [x] Modify app/front/funds/[code]/FundChart.jsx to fetch rolling return series and plot percentChange over time.
+- [x] Integrate FundChart into FundDetailClient to display the graph below the rolling return data.
+- [ ] Test the updated functionality by running the app and checking the chart.

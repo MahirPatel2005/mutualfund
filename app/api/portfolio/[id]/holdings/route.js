@@ -18,7 +18,8 @@ async function getUserIdFromReq(req) {
   }
 }
 
-export async function POST(req, { params }) {
+export async function POST(req, context) {
+  const { params } = await context;
   const userId = await getUserIdFromReq(req);
   if (!userId) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
 

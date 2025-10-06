@@ -11,7 +11,8 @@ async function getUserIdFromReq(req) {
   try { const decoded = jwt.verify(token, JWT_SECRET); return decoded.sub; } catch(e) { return null; }
 }
 
-export async function GET(req, { params }) {
+export async function GET(req, context) {
+  const { params } = await context;
   const userId = await getUserIdFromReq(req);
   if (!userId) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
   await connectToDatabase();
