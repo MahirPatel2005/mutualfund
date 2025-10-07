@@ -1,41 +1,255 @@
-import fetch from "node-fetch";
-function toMonthlyReturns(history) {
-  // history: [{date, nav}] oldest->newest
+import { NextResponse } from 'next/server';
+import fetch from 'node-fetch';
+
+// Constants
+const MIN_DATA_POINTS = 6; // Minimum data points required for meaningful analysis
+const MAX_DAYS_BACK = 5 * 365; // 5 years of daily data
+const API_BASE_URL = 'https://api.mfapi.in/mf';
+
+// Input validation
+const validateInputs = (fundId, benchmarkId) => {
+  const errors = [];
+  
+  if (!fundId || !benchmarkId) {
+    errors.push('Both fund and benchmark IDs are required');
+  }
+  
+  if (fundId && !/^\d+$/.test(fundId)) {
+    errors.push('Fund ID must be a number');
+  }
+  
+  if (benchmarkId && !/^\d+$/.test(benchmarkId)) {
+    errors.push('Benchmark ID must be a number');
+  }
+  
+  return {
+    isValid: errors.length === 0,
+    errors
+  };
+};
+
+// Process NAV history and calculate monthly returns
+const processNavHistory = (data) => {
+  if (!data?.data?.length) {
+    throw new Error('No NAV data available');
+  }
+  
+  // Parse and sort data by date (oldest first)
+  const history = data.data
+    .map(item => ({
+      date: item.date,
+      nav: parseFloat(item.nav)
+    }))
+    .filter(item => !isNaN(item.nav))
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
+  
+  if (history.length < 2) {
+    throw new Error('Insufficient NAV data points');
+  }
+  
+  // Calculate monthly returns
   const returns = [];
-  for (let i=1;i<history.length;i++) {
-    const r = (history[i].nav - history[i-1].nav)/history[i-1].nav;
-    returns.push({ date: history[i].date, ret: r });
+  for (let i = 1; i < history.length; i++) {
+    const prevNav = history[i-1].nav;
+    if (prevNav <= 0) continue; // Skip invalid NAV values
+    
+    const ret = (history[i].nav - prevNav) / prevNav;
+    returns.push({
+      date: history[i].date,
+      return: ret
+    });
   }
+  
   return returns;
-}
-export async function GET(req) {
-  const { searchParams } = new URL(req.url);
-  const fund = searchParams.get("fund");
-  const bench = searchParams.get("bench");
-  if (!fund || !bench) return new Response(JSON.stringify({ error: "fund and bench required" }), { status: 400 });
-  const [fRes, bRes] = await Promise.all([fetch(`https://api.mfapi.in/mf/${fund}`), fetch(`https://api.mfapi.in/mf/${bench}`)]);
-  if (!fRes.ok || !bRes.ok) return new Response(JSON.stringify({ error: "upstream" }), { status: 502 });
-  const fJson = await fRes.json();
-  const bJson = await bRes.json();
-  const fHist = fJson.data.map(d=>({date:d.date,nav:parseFloat(d.nav)})).reverse();
-  const bHist = bJson.data.map(d=>({date:d.date,nav:parseFloat(d.nav)})).reverse();
-  const fRet = toMonthlyReturns(fHist);
-  const bRet = toMonthlyReturns(bHist);
-  // align by date: take overlapping tail
-  const minLen = Math.min(fRet.length, bRet.length);
-  const f = fRet.slice(-minLen).map(x=>x.ret);
-  const b = bRet.slice(-minLen).map(x=>x.ret);
-  // compute beta = cov(f,b)/var(b), alpha = mean(f) - beta*mean(b)
-  const mean = arr=>arr.reduce((a,b)=>a+b,0)/arr.length;
-  const meanF = mean(f), meanB = mean(b);
-  let cov = 0, varB = 0;
-  for (let i=0;i<f.length;i++){
-    cov += (f[i]-meanF)*(b[i]-meanB);
-    varB += Math.pow(b[i]-meanB,2);
+};
+
+// Align fund and benchmark returns by date
+const alignReturns = (fundReturns, benchmarkReturns) => {
+  // Create a map of date to return for faster lookup
+  const benchmarkMap = new Map(
+    benchmarkReturns.map(item => [item.date, item.return])
+  );
+  
+  // Align fund returns with benchmark returns
+  const aligned = fundReturns
+    .filter(item => benchmarkMap.has(item.date))
+    .map(item => ({
+      date: item.date,
+      fundReturn: item.return,
+      benchmarkReturn: benchmarkMap.get(item.date)
+    }));
+  
+  if (aligned.length < MIN_DATA_POINTS) {
+    throw new Error('Insufficient overlapping data points between fund and benchmark');
   }
-  cov = cov / f.length;
-  varB = varB / f.length;
-  const beta = varB === 0 ? null : cov / varB;
-  const alpha = meanF - (beta === null ? 0 : beta * meanB);
-  return new Response(JSON.stringify({ fund, bench, months: f.length, alpha: Number(alpha.toFixed(6)), beta: beta === null ? null : Number(beta.toFixed(6)) }), { status: 200, headers: { "Content-Type": "application/json" } });
+  
+  return aligned;
+};
+
+// Calculate alpha and beta
+const calculateAlphaBeta = (alignedReturns) => {
+  const returns = alignedReturns.map(r => ({
+    fund: r.fundReturn,
+    benchmark: r.benchmarkReturn
+  }));
+  
+  // Calculate means
+  const mean = (values) => values.reduce((sum, val) => sum + val, 0) / values.length;
+  const meanFund = mean(returns.map(r => r.fund));
+  const meanBenchmark = mean(returns.map(r => r.benchmark));
+  
+  // Calculate covariance and variance
+  let covariance = 0;
+  let variance = 0;
+  
+  for (const r of returns) {
+    const fundDiff = r.fund - meanFund;
+    const benchDiff = r.benchmark - meanBenchmark;
+    covariance += fundDiff * benchDiff;
+    variance += benchDiff * benchDiff;
+  }
+  
+  covariance /= returns.length;
+  variance /= returns.length;
+  
+  // Calculate beta and alpha
+  const beta = variance === 0 ? null : covariance / variance;
+  const alpha = beta === null 
+    ? meanFund 
+    : (meanFund - beta * meanBenchmark) * 12; // Annualized alpha
+  
+  // Calculate R-squared (coefficient of determination)
+  const totalVariance = returns.reduce(
+    (sum, r) => sum + Math.pow(r.fund - meanFund, 2), 0) / returns.length;
+  const rSquared = variance === 0 || totalVariance === 0 
+    ? 0 
+    : Math.pow(covariance / Math.sqrt(variance * totalVariance), 2);
+  
+  return {
+    alpha: alpha,
+    beta: beta,
+    rSquared: rSquared,
+    dataPoints: returns.length,
+    meanFundReturn: meanFund,
+    meanBenchmarkReturn: meanBenchmark
+  };
+};
+
+export async function GET(req) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const fundId = searchParams.get('fund');
+    const benchmarkId = searchParams.get('bench');
+    
+    // Validate inputs
+    const { isValid, errors } = validateInputs(fundId, benchmarkId);
+    if (!isValid) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid input parameters', details: errors },
+        { status: 400 }
+      );
+    }
+    
+    // Fetch fund and benchmark data in parallel
+    const [fundResponse, benchmarkResponse] = await Promise.all([
+      fetch(`${API_BASE_URL}/${fundId}`),
+      fetch(`${API_BASE_URL}/${benchmarkId}`)
+    ]);
+    
+    // Check if API calls were successful
+    if (!fundResponse.ok || !benchmarkResponse.ok) {
+      const error = !fundResponse.ok ? 'fund' : 'benchmark';
+      return NextResponse.json(
+        { 
+          success: false, 
+          error: 'Failed to fetch data', 
+          details: `Could not retrieve data for ${error} (ID: ${error === 'fund' ? fundId : benchmarkId})` 
+        },
+        { status: 502 }
+      );
+    }
+    
+    // Parse responses
+    const [fundData, benchmarkData] = await Promise.all([
+      fundResponse.json(),
+      benchmarkResponse.json()
+    ]);
+    
+    // Process NAV data
+    const fundReturns = processNavHistory(fundData);
+    const benchmarkReturns = processNavHistory(benchmarkData);
+    
+    // Align returns by date
+    const alignedReturns = alignReturns(fundReturns, benchmarkReturns);
+    
+    // Calculate alpha, beta, and other metrics
+    const metrics = calculateAlphaBeta(alignedReturns);
+    
+    // Prepare response
+    const response = {
+      success: true,
+      data: {
+        fund: {
+          id: fundId,
+          name: fundData.meta?.scheme_name || 'Unknown Fund',
+          dataPoints: fundReturns.length,
+          meanReturn: metrics.meanFundReturn
+        },
+        benchmark: {
+          id: benchmarkId,
+          name: benchmarkData.meta?.scheme_name || 'Unknown Benchmark',
+          dataPoints: benchmarkReturns.length,
+          meanReturn: metrics.meanBenchmarkReturn
+        },
+        metrics: {
+          alpha: metrics.alpha !== null ? Number(metrics.alpha.toFixed(6)) : null,
+          beta: metrics.beta !== null ? Number(metrics.beta.toFixed(6)) : null,
+          rSquared: Number(metrics.rSquared.toFixed(6)),
+          correlation: Number(Math.sqrt(metrics.rSquared).toFixed(6)),
+          dataPoints: metrics.dataPoints,
+          analysisPeriod: {
+            startDate: alignedReturns[0]?.date || null,
+            endDate: alignedReturns[alignedReturns.length - 1]?.date || null,
+            months: Math.round(alignedReturns.length / 30.44) // Approximate
+          }
+        }
+      },
+      meta: {
+        calculationDate: new Date().toISOString().split('T')[0],
+        notes: [
+          'Alpha is annualized (monthly alpha * 12)',
+          'Beta and R-squared are calculated using monthly returns',
+          `Analysis based on ${metrics.dataPoints} overlapping data points`
+        ]
+      }
+    };
+    
+    return NextResponse.json(response);
+    
+  } catch (error) {
+    console.error('Alpha-Beta calculation error:', error);
+    
+    // Handle specific error cases
+    if (error.message.includes('Insufficient')) {
+      return NextResponse.json(
+        { 
+          success: false, 
+          error: 'Insufficient data',
+          details: error.message
+        },
+        { status: 400 }
+      );
+    }
+    
+    return NextResponse.json(
+      { 
+        success: false, 
+        error: 'Internal server error',
+        details: process.env.NODE_ENV === 'development' ? error.message : undefined
+      },
+      { status: 500 }
+    );
+  }
 }
+
+export { GET };

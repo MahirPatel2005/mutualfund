@@ -1,56 +1,147 @@
 # Mutual Fund Explorer - Backend (Next.js App Router)
-This project provides backend API routes to interact with https://api.mfapi.in/mf for mutual fund data.
-Routes implemented (serverless / Next.js app router):
-- GET /api/funds -> returns cached list of funds from upstream API
-- GET /api/funds/[code] -> returns fund details for a given scheme code
-- GET /api/calculators/sip -> SIP calculation (query params: amount, years, months, rate)
-- GET /api/calculators/stepup-sip -> Step-up SIP calculation (basic)
-- GET /api/portfolio/dummy -> returns a dummy portfolio (example)
-See code in app/api.
 
+A comprehensive backend API for mutual fund data and financial calculations, built with Next.js App Router and MongoDB.
 
-Additional endpoints added:
-- /api/calculators/swp
-- /api/calculators/stepup-swp
-- /api/calculators/lumpsum
-- /api/calculators/rolling?code=...&months=...
-- /api/calculators/individual-sip?codes=code1,code2&amounts=1000,2000&months=12
-- /api/calculators/alpha-beta?fund=code&bench=benchmarkcode
-- /api/funds/compare?codes=code1,code2&years=3
-- /api/portfolio/alerts (POST to save portfolio JSON, GET to check >2% fall alerts)
+## ✨ Key Features
 
+- Real-time mutual fund data from [MF API](https://api.mfapi.in/mf)
+- Advanced financial calculators (SIP, Lumpsum, SWP, etc.)
+- Portfolio management with P&L tracking
+- Authentication & authorization
+- Performance analytics and comparisons
 
-## Auth & MongoDB
+## 🚀 API Endpoints
 
-Endpoints:
-- POST /api/auth/register { name, email, password } -> returns token
-- POST /api/auth/login { email, password } -> returns token
-- POST /api/portfolio (Bearer token) -> create portfolio
-- GET /api/portfolio/list (Bearer token) -> list user's portfolios
-- GET /api/portfolio/[id] (Bearer token) -> get portfolio
-- GET /api/portfolio/alerts (Bearer token) -> check >2% fall alerts
+### Fund Data
 
-Setup:
-- Create a `.env.local` in `next-app/` with:
+- `GET /api/funds` - List all mutual funds
+- `GET /api/funds/[code]` - Get fund details by scheme code
+- `GET /api/funds/compare?codes=code1,code2&years=3` - Compare multiple funds
+
+### Financial Calculators
+
+#### 1. SIP Calculator
+- **Endpoint**: `GET /api/calculators/sip`
+- **Parameters**:
+  - `amount` (required): Monthly investment amount
+  - `years` or `months` (required): Investment duration
+  - `rate`: Expected annual return rate (default: 12)
+  - `precision`: Decimal places for rounding (default: 2)
+- **Example**: `/api/calculators/sip?amount=10000&years=10&rate=12`
+
+#### 2. Step-up SIP Calculator
+- **Endpoint**: `GET /api/calculators/stepup-sip`
+- **Parameters**:
+  - `initial` (required): Initial investment amount
+  - `stepup_percent` (required): Annual step-up percentage
+  - `years` or `months` (required): Investment duration
+  - `rate`: Expected annual return rate (default: 12)
+  - `precision`: Decimal places for rounding (default: 2)
+- **Example**: `/api/calculators/stepup-sip?initial=10000&stepup_percent=10&years=10`
+
+#### 3. Lumpsum Calculator
+- **Endpoint**: `GET /api/calculators/lumpsum`
+- **Parameters**:
+  - `amount` (required): Initial investment amount
+  - `years` or `months` (required): Investment duration
+  - `rate`: Expected annual return rate (default: 12)
+  - `compounding`: 'yearly' or 'monthly' (default: 'yearly')
+  - `precision`: Decimal places for rounding (default: 2)
+- **Example**: `/api/calculators/lumpsum?amount=100000&years=5&rate=12&compounding=monthly`
+
+#### 4. SWP (Systematic Withdrawal Plan) Calculator
+- **Endpoint**: `GET /api/calculators/swp`
+- **Parameters**:
+  - `initial` (required): Initial investment amount
+  - `withdrawal` (required): Monthly withdrawal amount
+  - `years` or `months` (required): Withdrawal duration
+  - `rate`: Expected annual return rate (default: 8)
+  - `precision`: Decimal places for rounding (default: 2)
+- **Example**: `/api/calculators/swp?initial=1000000&withdrawal=10000&years=10`
+
+#### 5. Step-up SWP Calculator
+- **Endpoint**: `GET /api/calculators/stepup-swp`
+- **Parameters**:
+  - `initial` (required): Initial investment amount
+  - `initialWithdrawal` (required): Initial monthly withdrawal amount
+  - `stepup_percent`: Annual step-up percentage for withdrawals (default: 0)
+  - `stepup_interval_months`: Months between step-ups (default: 12)
+  - `years` or `months` (required): Withdrawal duration
+  - `rate`: Expected annual return rate (default: 8)
+  - `precision`: Decimal places for rounding (default: 2)
+- **Example**: `/api/calculators/stepup-swp?initial=1000000&initialWithdrawal=10000&stepup_percent=5&years=20`
+
+#### 6. Alpha-Beta Calculator
+- **Endpoint**: `GET /api/calculators/alpha-beta`
+- **Parameters**:
+  - `fund` (required): Scheme code of the fund
+  - `bench` (required): Scheme code of the benchmark
+  - `years`: Analysis period in years (default: 3)
+- **Example**: `/api/calculators/alpha-beta?fund=101206&bench=120716`
+
+### Portfolio Management (Requires Authentication)
+
+#### Authentication
+- `POST /api/auth/register` - Register new user
+  - Body: `{ name, email, password }`
+- `POST /api/auth/login` - Login
+  - Body: `{ email, password }`
+
+#### Portfolio Operations
+- `GET /api/portfolio/list` - List user's portfolios
+- `GET /api/portfolio/[id]` - Get portfolio details
+- `POST /api/portfolio` - Create new portfolio
+- `POST /api/portfolio/[id]/holdings` - Update portfolio holdings
+- `POST /api/portfolio/[id]/transaction` - Record BUY/SELL transaction
+- `GET /api/portfolio/[id]/pnl` - Get P&L for portfolio
+- `GET /api/portfolio/alerts` - Check for price alerts
+
+## 🛠️ Setup
+
+1. Clone the repository
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Create `.env.local` file:
+   ```
+   MONGODB_URI=your_mongodb_connection_string
+   JWT_SECRET=your_jwt_secret
+   ```
+4. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+## 📊 Response Format
+
+All API responses follow a standard format:
+
+```json
+{
+  "success": true,
+  "data": {},
+  "error": null,
+  "details": null
+}
 ```
-MONGODB_URI=your_mongo_connection_string
-JWT_SECRET=some_long_secret
+
+## 🧪 Testing
+
+Run tests:
+```bash
+# Run all tests
+npm test
+
+# Run specific test
+npm run test:sip
+npm run test:stepup-sip
+npm run test:lumpsum
+npm run test:swp
+npm run test:stepup-swp
 ```
-- Then `npm install` and `npm run dev`.
 
-Note: portfolio data is stored in MongoDB via mongoose. JWT is used for auth.
+## 📝 License
 
-
-## Portfolio Transactions and P&L
-
-- POST /api/portfolio/{id}/holdings (auth) -> replace holdings array for portfolio
-  - body: { holdings: [{ code, units, avgCost }] }
-- POST /api/portfolio/{id}/transaction (auth) -> record BUY/SELL transaction
-  - body: { type: 'BUY'|'SELL', code, units, price(optional) }
-- GET /api/portfolio/{id}/pnl (auth) -> returns per-holding and total unrealized P&L using latest NAVs
-
-Behavior:
-- BUY: adds units, updates avgCost (weighted average), stores transaction
-- SELL: reduces units (fails if insufficient units), stores transaction
-- P&L: uses holding.avgCost * units as invested amount and latest NAV for current value
+MIT
 
